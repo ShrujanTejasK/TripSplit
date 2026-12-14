@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {"source":"/","destination":"/api/tripsplit?route=/"},
+    {"source":"/r/:id","destination":"/api/tripsplit?route=/r/:id"},
+    {"source":"/manage","destination":"/api/tripsplit?route=/manage"},
+    {"source":"/api/:id([a-f0-9-]{36})","destination":"/api/tripsplit?route=/api/:id"}
+  ]
+}
