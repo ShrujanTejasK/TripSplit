@@ -1,0 +1,79 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>TripSplit · Shared room</title><style>
+*{box-sizing:border-box}body{background:#ebece5;color:#222921;font:16px system-ui;margin:0}main{max-width:580px;margin:auto;padding:22px}header,article{display:flex;justify-content:space-between;align-items:center;gap:12px}section{background:#202921;color:white;margin:24px 0;padding:24px;border-radius:22px;box-shadow:0 5px #b6df92,0 10px #e9b677}h1{margin:6px 0 24px}strong{font-size:40px;color:#d2ffab;display:block}button,input{padding:10px;border-radius:10px;border:1px solid #b3bcac;font:inherit}button{background:#d1f4ac;cursor:pointer}article,details{border-bottom:1px solid #bec6ba;padding:12px 0}form,label{display:grid;gap:7px}form{margin:12px 0}fieldset label{display:inline-flex;margin-right:10px}small{display:block;color:#566452}section small{color:#c3d2bd}summary{cursor:pointer;font-weight:650}#status{min-height:1.5em}
+#chai{background:#e6dbfa;border:0;border-radius:18px;padding:16px;margin:16px 0}#chai summary{font-size:20px}#chai fieldset{border:0;padding:8px 0}#chai output{display:block;font-weight:650;margin:8px 0;white-space:pre-line}#chai label{margin:5px}.triptool{padding:15px 18px;background:#fffdf5;border:1px solid #d3d9ca;border-radius:15px}.triptool button,.triptool select{margin:4px}.triptool textarea,.triptool select{font:inherit;padding:9px;border-radius:8px}.triptool small{margin:6px 0}</style><main><header><a href="/">← My groups</a><button id="refresh">Refresh</button></header><p id="status" role=status></p><div id="app" hidden><section><small>SHARED GROUP</small><h1 id="groupTitle">Group</h1><span id="identity"></span><strong id="total"></strong></section><details open><summary>Add a bill you paid</summary><form id="bill"><label>Description<input name="title" maxlength=100 required></label><label>Place (optional)<input name="place" maxlength="100" placeholder="Tumakuru station"></label><label>Amount (₹)<input name="amount" type=number min=".01" max="9999999" step=".01" required></label><div id="recentSplits" hidden><label>Reuse people from an earlier bill<select id="splitPreset"></select></label></div><fieldset id="people"></fieldset><output id="split"></output><button>Save bill</button></form></details><details id="chai"><summary>☕ Who buys chai?</summary><p>Pick a payer for the next shared bill who brings your balances with friends closest to zero.</p><label>Expected bill (₹)<input id="chaiAmount" type="number" min=".01" max="9999999" step=".01" value="120"></label><fieldset id="chaiPeople"><legend>Who’s joining?</legend></fieldset><output id="chaiResult" aria-live="polite"></output><small>Preview only. Whoever pays can add the actual bill.</small></details><details class="triptool"><summary>Claim your plate</summary><div id="plates"></div><form id="plateForm"><label>Receipt name<input name="description" required maxlength="100" placeholder="Lunch at Tumakuru"></label><label>Place (optional)<input name="place" maxlength="100" placeholder="Tumakuru station"></label><label>Read a receipt photo<input id="photo" type="file" accept="image/*"></label><img id="receiptImage" hidden style="max-width:100%" alt="Receipt to review"><small id="plateNote">Review each item before sharing. Diners see the item list.</small><label>Items and prices, one per line<textarea name="items" rows="4" required placeholder="Masala dosa 80&#10;Fries 120"></textarea></label><label>Amount actually paid after discounts or charges (₹)<input name="actual" type="number" min=".01" max="9999999" step=".01" required></label><fieldset><legend>Invite diners to claim</legend><div id="diners"></div></fieldset><button>Share receipt for claiming</button></form></details><details class="triptool"><summary>My trip budget</summary><p id="budgetText"></p><progress id="budgetMeter" hidden aria-label="Personal budget used"></progress><form id="budgetForm"><label>My limit (₹)<input name="limit" type="number" min=".01" max="9999999" step=".01" required></label><button>Save my limit</button></form><button id="clearBudget" type="button" hidden>Remove limit</button></details><details class="triptool"><summary>Trip kitty</summary><div id="pool"></div></details><details class="triptool"><summary>Close the trip · my checkout</summary><div id="checkout"></div></details><details class="triptool"><summary>Payment confirmations</summary><div id="transfers"></div></details><h2>Your balances</h2><div id="balances"></div><details><summary>My spending breakdown</summary><div id="breakdown"></div></details><h2>Your activity</h2><label>Search activity<input id="search" type="search" placeholder="Bill, place or person"></label><div id="history"></div><details><summary>Your name and UPI ID</summary><form id="profile"><input name="person" aria-label="Name" required maxlength=40><input name="upi" aria-label="UPI ID" placeholder="Your UPI ID" maxlength=120><button>Save profile</button></form></details></div></main>
+<script>
+const el=id=>document.getElementById(id),money=p=>'₹'+(p/100).toLocaleString('en-IN',{maximumFractionDigits:2});
+let key=location.hash.slice(1)||sessionStorage.getItem('trip-key:'+location.pathname),state,pending=null,busy=false;
+if(key){sessionStorage.setItem('trip-key:'+location.pathname,key);history.replaceState(null,'',location.pathname)}
+function node(tag,text){const n=document.createElement(tag);n.textContent=text;return n}
+function ids(){return [...el('people').querySelectorAll(':checked')].map(n=>+n.value)}
+function preview(){const selected=ids(),p=Math.round(el('bill').amount.value*100);el('split').textContent=selected.map((i,k)=>state.members[i].name+' '+money(Math.floor(p/selected.length)+(k<p%selected.length))).join(' · ')}
+function simulateTurn(balances,me,ids,cents,payer){
+ const next=balances.slice();
+ ids.forEach((person,k)=>{
+   const share=Math.floor(cents/ids.length)+Number(k<cents%ids.length);
+   if(me===payer&&person!==me)next[person]+=share;
+   if(me!==payer&&person===me)next[payer]-=share
+ });
+ return next
+}
+function chaiPreview(){
+ const input=el('chaiAmount'),out=el('chaiResult'),amount=Math.round(Number(input.value)*100);
+ const ids=[...el('chaiPeople').querySelectorAll(':checked')].map(x=>+x.value);
+ if(!input.validity.valid||!amount||ids.length<2){out.textContent='Enter an amount and choose at least two people.';return}
+ if(!ids.includes(state.me)){out.textContent='Include yourself to preview how this bill affects your balances.';return}
+ const total=b=>b.reduce((s,v)=>s+Math.abs(v),0);
+ const options=ids.map(payer=>{const next=simulateTurn(state.balances,state.me,ids,amount,payer);return {payer,next,score:total(next)}}).sort((a,b)=>a.score-b.score);
+ const best=options[0],ties=options.filter(x=>x.score===best.score);
+ const who=p=>p===state.me?'You':state.members[p].name;
+ const before=total(state.balances),delta=before-best.score;
+ const label=ties.length===1?who(best.payer)+' could cover this one.':'Equally good picks: '+ties.map(x=>who(x.payer)).join(', ')+'.';
+ const diff=delta>0?'Your total unsettled amount drops by '+money(delta):delta<0?'Your total unsettled amount grows by '+money(-delta):'Your total unsettled amount stays the same';
+ out.textContent=label+'\n'+diff+' ('+money(before)+' → '+money(best.score)+').';
+ if(ties.length===1&&best.payer!==state.me){const n=best.next[best.payer],name=who(best.payer);out.textContent+='\nAfterward: '+(n>0?name+' owes you '+money(n):n<0?'you owe '+name+' '+money(-n):'you and '+name+' are settled')+'.'}
+}
+el('chai').oninput=chaiPreview;
+function recentSplits(history,me){
+ const seen=new Set(),choices=[];
+ for(const b of history){
+  if(b.kind!=='bill'||b.actor!==me)continue;
+  const key=b.ids.slice().sort((a,b)=>a-b).join(',');
+  if(seen.has(key))continue;
+  seen.add(key);choices.push(b);if(choices.length===5)break
+ }
+ return choices
+}
+function showSplitPresets(){
+ const choices=recentSplits(state.history,state.me),select=el('splitPreset');
+ el('recentSplits').hidden=!choices.length;
+ select.replaceChildren(new Option('Choose a previous split…',''));
+ for(const b of choices)select.add(new Option(b.title+' · '+b.ids.map(i=>state.members[i].name).join(', '),b.ids.join(',')));
+ select.onchange=()=>{if(!select.value)return;const selected=new Set(select.value.split(',').map(Number));
+ for(const input of el('people').querySelectorAll('input'))input.checked=selected.has(Number(input.value));
+ preview();select.value=''}
+}
+function draw(){
+ showSplitPresets();
+ el('groupTitle').textContent=state.title;const saved=JSON.parse(localStorage.getItem('trip-groups')||'{}');saved[location.pathname]={title:state.title,key,visited:Date.now()};localStorage.setItem('trip-groups',JSON.stringify(saved));el('app').hidden=false;el('identity').textContent=state.members[state.me].name+' · net balance';
+ const total=state.balances.reduce((a,b)=>a+b,0);el('total').textContent=total<0?'You owe '+money(-total):'You’re owed '+money(total);
+ const selected=el('people').children.length?ids():state.members.map(m=>m.id);
+ el('people').replaceChildren(node('legend','Split between'));
+ for(const m of state.members){const l=node('label',''),c=node('input','');c.type='checkbox';c.value=m.id;c.checked=selected.includes(m.id);l.append(c,m.name);el('people').append(l)}
+ el('balances').replaceChildren();for(const m of state.members){if(m.id===state.me)continue;const due=state.balances[m.id],r=node('article',''),left=node('div',m.name);left.append(node('small',due>0?'Owes you '+money(due):due<0?'You owe '+money(-due):'Settled'));r.append(left);
+ if(due>0&&!state.pending.some(t=>t.to===state.me&&t.from===m.id)){const b=node('button','Log received');b.onclick=()=>{const v=prompt('Amount actually received from '+m.name+' (₹)',(due/100).toFixed(2));if(v)save({kind:'received',title:'Repayment',amount:Math.round(Number(v)*100),ids:[m.id]})};r.append(b)}
+ if(due<0&&m.upi&&!state.pending.some(t=>t.from===state.me&&t.to===m.id)){r.append(paymentOptions(m,-due))}el('balances').append(r)}
+ const bills=state.history.filter(b=>b.kind==='bill'),paid=bills.filter(b=>b.actor===state.me).reduce((s,b)=>s+b.amount,0),share=bills.reduce((s,b)=>{const k=b.ids.indexOf(state.me);return s+lineShare(b,state.me)},0);el('breakdown').replaceChildren();for(const [label,value] of [['Bills you paid',paid],['Your share of bills',share],['Repayments received',state.history.filter(b=>b.kind==='received'&&b.actor===state.me).reduce((s,b)=>s+b.amount,0)]]){const line=node('article','');line.append(label,node('b',money(value)));el('breakdown').append(line)}activity();
+ const field=el('chaiPeople'),checked=field.querySelector('input')?[...field.querySelectorAll(':checked')].map(x=>+x.value):state.members.map(m=>m.id);
+ field.replaceChildren(node('legend','Who’s joining?'));for(const m of state.members){const label=node('label',''),c=node('input','');c.type='checkbox';c.value=m.id;c.checked=checked.includes(m.id);label.append(c,m.name);field.append(label)}chaiPreview();
+ el('profile').person.value=state.members[state.me].name;el('profile').upi.value=state.members[state.me].upi;preview();features()
+}
+function activity(){el('history').replaceChildren();const query=el('search').value.trim().toLowerCase();for(const b of state.history){if(![b.title,b.place,state.members[b.actor].name,...b.ids.map(i=>state.members[i].name)].join(' ').toLowerCase().includes(query))continue;const r=node('article',''),d=node('div',b.title);if(b.place)d.append(node('small',b.place));d.append(node('small',state.members[b.actor].name+(b.kind==='bill'?' paid · split with ':' received from ')+b.ids.map(i=>state.members[i].name).join(', ')),node('small',new Date(b.when.replace(' ','T')+'Z').toLocaleString()));if(b.kind==='bill'&&b.actor===state.me)d.append(button('Edit details',()=>editDetails(b)));r.append(d,node('b',money(b.amount)));el('history').append(r)}
+ if(!el('history').children.length)el('history').textContent='No matching activity.'
+}
+el('search').oninput=activity;
+async function call(data){const r=await fetch('/api/'+location.pathname.split('/').pop(),{method:data?'POST':'GET',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:data?JSON.stringify(data):undefined});const x=await r.json();if(!r.ok)throw Error(x.error||'Request failed');state=x;draw()}
+async function refresh(){try{await call();el('status').textContent='Connected to online room'}catch(e){el('status').textContent=e.message+' · Check your connection to the online room.'}}
+async function save(data){if(busy)return;busy=true;const signature=JSON.stringify(data);if(!pending||pending.signature!==signature){const bytes=crypto.getRandomValues(new Uint8Array(16));bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;const h=[...bytes].map(x=>x.toString(16).padStart(2,'0')).join('');pending={signature,id:[h.slice(0,8),h.slice(8,12),h.slice(12,16),h.slice(16,20),h.slice(20)].join('-')}}try{await call({...data,id:pending.id});pending=null;if(data.kind==='plate'){el('plateForm').reset();el('receiptImage').hidden=true;el('plateNote').textContent='Receipt shared with selected diners.'}if(data.kind==='bill'){el('bill').amount.value='';el('bill').elements.namedItem('title').value='';el('bill').elements.place.value='';preview()}el('status').textContent='Saved to shared room'}catch(e){el('status').textContent=e.message+' · Refresh to check the ledger before retrying.'}finally{busy=false}}
+el('bill').oninput=preview;el('bill').onsubmit=e=>{e.preventDefault();if(!ids().length){el('status').textContent='Choose at least one person.';return}save({kind:'bill',place:el('bill').elements.place.value,title:el('bill').elements.namedItem('title').value,amount:Math.round(el('bill').amount.value*100),ids:ids()})};el('profile').onsubmit=e=>{e.preventDefault();save({kind:'profile',name:el('profile').person.value,upi:el('profile').upi.value})};/* ROOM_FEATURES */
+el('refresh').onclick=refresh;refresh()
+</script></html>
